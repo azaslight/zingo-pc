@@ -66,6 +66,7 @@ const storage = require("electron-json-storage");
 const { createServerRegistry } = require("./serverRegistry");
 const { createJournal } = require("./mixnetDoctor");
 const { isOpenablePaymentUri } = require("./paymentUri");
+const { createZnsDirectory } = require("./znsDirectory");
 const { SWAP_FILE_SUFFIX, mergeSwapRecords } = require("./swapImport");
 const { deriveWalletFingerprint, recordKeyForBucket, isV2, encryptV2, decryptV2 } = require("./swapCrypto");
 const { appOriginFor, isTrustedSender: isTrustedSenderFrom, guardIpcHandle } = require("./ipcSender");
@@ -958,6 +959,71 @@ ipcMain.handle("zns:resolve", async (_e, name, chain) => {
   } finally {
     clearTimeout(timer);
   }
+});
+
+// Names for the addresses in the history, answered from a downloaded copy of
+// the whole registry so the resolver never learns who this wallet pays
+// (public/znsDirectory.js says why). The endpoints are the SDK's own presets,
+// tried in order, so they move when the SDK moves.
+const ZNS_LIST_TIMEOUT_MS = 15000;
+const ZNS_FALLBACK_URLS = {
+  mainnet: ["https://main.zcashnames.com", "https://light.zcash.me/zns-mainnet"],
+  testnet: ["https://light.zcash.me/zns-testnet"],
+};
+function znsListUrls(network) {
+  try {
+    const { ZNS_NETWORKS } = require("zcashname-sdk");
+    const urls = ZNS_NETWORKS && ZNS_NETWORKS[network] && ZNS_NETWORKS[network].urls;
+    if (Array.isArray(urls) && urls.length > 0) return urls;
+  } catch {
+    // An SDK without the presets: use ours.
+  }
+  return ZNS_FALLBACK_URLS[network];
+}
+async function fetchZnsRegistrations(network) {
+  // A fixed id and no parameters: the request is the same from every wallet.
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resolve", params: {} });
+  let lastError;
+  for (const url of znsListUrls(network)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ZNS_LIST_TIMEOUT_MS);
+    try {
+      const response = await net.fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`ZNS list: HTTP ${response.status}`);
+      const json = await response.json();
+      if (json && json.error) throw new Error(`ZNS list: ${json.error.message || "resolver error"}`);
+      const result = json ? json.result : undefined;
+      // Older resolvers answer with the list itself, newer ones may page it.
+      const items = Array.isArray(result) ? result : result && Array.isArray(result.items) ? result.items : null;
+      if (!items) throw new Error("ZNS list: unexpected answer");
+      return items;
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError || new Error("ZNS list: no endpoint");
+}
+const znsDirectories = new Map();
+function getZnsDirectory(chain) {
+  const network = chain === "main" ? "mainnet" : chain === "test" ? "testnet" : null;
+  if (!network) return null;
+  if (!znsDirectories.has(network)) {
+    znsDirectories.set(network, createZnsDirectory({ fetchAll: () => fetchZnsRegistrations(network) }));
+  }
+  return znsDirectories.get(network);
+}
+
+ipcMain.handle("zns:names-for-addresses", async (_e, addresses, chain) => {
+  const directory = getZnsDirectory(chain);
+  if (!directory) return { ok: false, reason: "unsupported-chain" };
+  return directory.namesFor(addresses);
 });
 
 ipcMain.handle("loadSettings", async () => {

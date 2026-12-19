@@ -174,6 +174,74 @@ describe("TransferDrawer", () => {
     expect(screen.getByText("Reply to · This wallet's address")).toBeInTheDocument();
   });
 
+  describe("Zcash names", () => {
+    const RECIPIENT = "u1somerecipient000000000000000000";
+
+    it("heads a send with the recipient's registered name and lists every name with its caveat", () => {
+      renderDrawer(makeVt(), { znsOf: new Map([[RECIPIENT, ["alice", "zed"]]]) });
+      expect(within(drawer()).getByText("Sent to alice.zcash +1")).toBeInTheDocument();
+      const row = screen.getByTestId("drawer-zns-names");
+      expect(row).toHaveTextContent("alice.zcash, zed.zcash");
+      expect(row).toHaveTextContent("the name service never saw this address");
+      expect(row).toHaveTextContent("a name does not prove who someone is");
+    });
+
+    it("keeps a saved contact in the heading, and still shows the registered names", () => {
+      renderDrawer(makeVt(), {
+        contactOf: new Map([[RECIPIENT, "Alice from work"]]),
+        znsOf: new Map([[RECIPIENT, ["mallory"]]]),
+      });
+      expect(within(drawer()).getByText("Sent to Alice from work")).toBeInTheDocument();
+      // A name that differs from the contact is worth seeing, not hiding.
+      expect(screen.getByTestId("drawer-zns-names")).toHaveTextContent("mallory.zcash");
+    });
+
+    it("shows no name row for an address without names", () => {
+      renderDrawer(makeVt(), { znsOf: new Map() });
+      expect(screen.queryByTestId("drawer-zns-names")).not.toBeInTheDocument();
+      expect(within(drawer()).getByText("Sent")).toBeInTheDocument();
+    });
+
+    it("names a reply-to address but says it does not prove the sender", () => {
+      renderDrawer(
+        makeVt({ type: ValueTransferKindEnum.received, address: undefined, memos: ["hi\nReply to: \nu1replyaddr"] }),
+        { znsOf: new Map([["u1replyaddr", ["bob"]]]) },
+      );
+      expect(screen.getByText("Reply to · bob.zcash")).toBeInTheDocument();
+      expect(screen.getByTestId("drawer-reply-zns-note")).toHaveTextContent(
+        "The reply-to address is registered as bob.zcash. The sender wrote it into the memo",
+      );
+    });
+
+    it("prefers this wallet's own address over a name for a reply-to", () => {
+      const own = new UnifiedAddressClass(0, 0, "u1mine", true, true, false);
+      renderDrawer(
+        makeVt({ memos: ["hello\nReply to: \nu1mine"] }),
+        { znsOf: new Map([["u1mine", ["me"]]]) },
+        { contextOverrides: { addressesUnified: [own] } },
+      );
+      expect(screen.getByText("Reply to · This wallet's address")).toBeInTheDocument();
+      expect(screen.queryByTestId("drawer-reply-zns-note")).not.toBeInTheDocument();
+    });
+
+    it("names the recipients of a send to several", () => {
+      const a = makeVt({ address: "u1a", amount: 1 });
+      const b = makeVt({ address: "u1b", amount: 2 });
+      render(
+        <TransferDrawer
+          item={{ key: "k", vt: a, recipients: [a, b] }}
+          index={0}
+          length={1}
+          move={jest.fn()}
+          onClose={jest.fn()}
+          contactOf={new Map()}
+          znsOf={new Map([["u1b", ["bob"]]])}
+        />,
+      );
+      expect(screen.getByText("bob.zcash")).toBeInTheDocument();
+    });
+  });
+
   it("lists the recipients of a send to several", () => {
     const a = makeVt({ address: "u1a", amount: 1 });
     const b = makeVt({ address: "u1b", amount: 2 });

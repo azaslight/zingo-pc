@@ -4,6 +4,8 @@ import { useSwapRecords } from "../../../context/ContextSwapService";
 import type { SwapAssetType } from "../../../swap/types/SwapAssetType";
 import { otherAsset } from "../../swap/swapAssets";
 import { addressNames } from "../../addressBook/AddressbookImpl";
+import { splitReplyTo } from "../../history/transferText";
+import { useZnsNames } from "../../../utils/znsNames";
 import { useValueTransfersWithSwaps } from "../../../context/ContextSwapService";
 import { ValueTransferClass, ValueTransferKindEnum } from "../../appstate";
 import { useI18n } from "../../../i18n/i18n";
@@ -46,7 +48,7 @@ type RecentTransfersProps = {
 /** The latest transfers, swaps included, with a filter and a way into History. */
 const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfersProps) => {
   const { t } = useI18n();
-  const { valueTransfers, addressBook, removeSwapRecord } = useContext(ContextApp);
+  const { valueTransfers, addressBook, removeSwapRecord, info } = useContext(ContextApp);
   const [filter, setFilter] = useState<Filter>("all");
 
   // Swaps moved the user's money too, so they belong here as in History.
@@ -68,6 +70,17 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
         .map((vt, index) => ({ key: `${vt.txid}-${index}`, vt })),
     [transfers, filter],
   );
+  // Names for the rows on screen and their reply-to addresses, looked up on
+  // this computer (src/utils/znsNames.ts).
+  const znsAddresses = useMemo(
+    () =>
+      shown.flatMap(({ vt }) => {
+        const replyTo = vt.memos?.length ? splitReplyTo(vt.memos).replyTo : "";
+        return [vt.address, replyTo].filter((a): a is string => !!a);
+      }),
+    [shown],
+  );
+  const znsOf = useZnsNames(znsAddresses, info.chainName);
 
   // A row opens the same detail as in History, stepping through these rows.
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -149,6 +162,7 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
                   key={item.key}
                   item={item}
                   contact={item.vt.address ? contactOf.get(item.vt.address) : undefined}
+                  znsNames={item.vt.address ? znsOf.get(item.vt.address) : undefined}
                   swapAsset={swapAssetOf(item.vt)}
                   active={item.key === openKey}
                   onOpen={() => {
@@ -196,6 +210,7 @@ const RecentTransfers = ({ navigateToHistory, resumeSwapDeposit }: RecentTransfe
           move={move}
           onClose={close}
           contactOf={contactOf}
+          znsOf={znsOf}
         />
       )}
     </Card>

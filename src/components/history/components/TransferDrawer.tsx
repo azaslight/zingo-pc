@@ -29,6 +29,7 @@ import { splitReplyTo, transferState, transferStateKey, transferTitleKey } from 
 import { amountSign, itemAmount, KIND_ICON, POOL_FG, POOL_KEY, shorten, type TransferItem } from "./TransferRow";
 import styles from "../History.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
+import { znsFullList, znsLabel } from "../../../utils/znsNames";
 
 /** Confirmations before zingolib spends what a transfer brought in. */
 const MIN_CONFIRMATIONS = 3;
@@ -43,10 +44,22 @@ type TransferDrawerProps = {
   onClose: () => void;
   /** Addresses saved as contacts, by address. */
   contactOf: ReadonlyMap<string, string>;
+  /** Zcash names registered to addresses, by address, looked up on this computer. */
+  znsOf?: ReadonlyMap<string, string[]>;
 };
 
+const NO_NAMES: ReadonlyMap<string, string[]> = new Map();
+
 /** A transfer's detail, beside the list it was opened from. */
-const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, move, onClose, contactOf }) => {
+const TransferDrawer: React.FC<TransferDrawerProps> = ({
+  item,
+  index,
+  length,
+  move,
+  onClose,
+  contactOf,
+  znsOf = NO_NAMES,
+}) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const navigate = useNavigate();
@@ -92,9 +105,15 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
   const ownAddress = (address: string): boolean =>
     addressesUnified.some((a) => a.encoded_address === address) ||
     addressesTransparent.some((a) => a.encoded_address === address);
+  const znsNames: string[] | undefined = vt.address ? znsOf.get(vt.address) : undefined;
+  // A reply-to address is whatever the sender typed into the memo: its name
+  // says who that address belongs to, never who sent the transfer.
+  const replyZns: string[] | undefined =
+    replyTo && !contactOf.get(replyTo) && !ownAddress(replyTo) ? znsOf.get(replyTo) : undefined;
   const replyName: string = !replyTo
     ? ""
-    : (contactOf.get(replyTo) ?? (ownAddress(replyTo) ? t("history.reply-own") : shorten(replyTo)));
+    : (contactOf.get(replyTo) ??
+      (ownAddress(replyTo) ? t("history.reply-own") : replyZns?.length ? znsLabel(replyZns) : shorten(replyTo)));
   const opReturn: string = (vt.opReturnData ?? []).join("\n");
   const removable: boolean = state === "failed" && vt.confirmations === 0;
   const regtest: boolean = currentWallet?.chain_name === ServerChainNameEnum.regtestChainName;
@@ -177,7 +196,12 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
     currentWallet?.chain_name ?? ServerChainNameEnum.mainChainName,
   );
   const failed: boolean = state === "failed";
-  const head: string = sent && contact ? t("history.sent-to", { name: hide(contact) }) : t(transferTitleKey(vt));
+  const head: string =
+    sent && contact
+      ? t("history.sent-to", { name: hide(contact) })
+      : sent && !recipients && znsNames?.length
+        ? t("history.sent-to", { name: hide(znsLabel(znsNames)) })
+        : t(transferTitleKey(vt));
   /** One slot under the details, as mobile: Save contact, then Send more once saved. */
   const contactAction: boolean = sent && !!vt.address && !recipients && !ownAddress(vt.address);
   const explorerUrl: string =
@@ -323,6 +347,18 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
               }
             />
           )}
+          {sent && !!vt.address && !recipients && !!znsNames?.length && (
+            <DetailRow
+              label={t("history.zns-name")}
+              stack
+              value={
+                <span data-testid="drawer-zns-names">
+                  <span className={styles.znsNames}>{hide(znsFullList(znsNames))}</span>
+                  <span className={styles.znsNote}>{t("history.zns-note")}</span>
+                </span>
+              }
+            />
+          )}
           {sent && !!vt.address && !recipients && !!addressKind && (
             <DetailRow label={t("history.tx-address-kind")} value={t(`addressbook.type-${addressKind}`)} />
           )}
@@ -390,7 +426,10 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
             {recipients.map((r, i) => (
               <DetailRow
                 key={`${r.address}-${i}`}
-                label={(r.address && contactOf.get(r.address)) || shorten(r.address ?? "")}
+                label={
+                  (r.address && (contactOf.get(r.address) || znsLabel(znsOf.get(r.address)))) ||
+                  shorten(r.address ?? "")
+                }
                 value={hide(`${Utils.maxPrecisionTrimmed(r.amount)} ${info.currencyName}`)}
               />
             ))}
@@ -406,6 +445,11 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
             {!!replyTo && (
               <span className={styles.memoReply} title={replyTo}>
                 {t("history.reply-to", { name: replyName })}
+              </span>
+            )}
+            {!!replyZns?.length && (
+              <span className={styles.znsNote} data-testid="drawer-reply-zns-note">
+                {t("history.zns-reply-note", { names: znsFullList(replyZns) })}
               </span>
             )}
           </div>

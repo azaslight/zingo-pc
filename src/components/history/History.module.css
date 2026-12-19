@@ -201,6 +201,23 @@
   font-size: var(--text-xs);
 }
 
+/* Zcash names registered to an address: the names, then what they do not prove. */
+.znsNames {
+  display: block;
+  color: var(--fg-accent);
+  font-family: var(--font-mono);
+  word-break: break-word;
+}
+
+.znsNote {
+  display: block;
+  margin-top: var(--space-4, 4px);
+  color: var(--fg-muted);
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  white-space: normal;
+}
+
 .drawerFoot {
   display: flex;
   flex: 1;

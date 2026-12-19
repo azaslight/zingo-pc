@@ -49,6 +49,48 @@ describe("TransferRow", () => {
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
 
+  describe("Zcash names", () => {
+    it("shows the registered name in place of the address", () => {
+      renderRow(makeVt(), { znsNames: ["alice"] });
+      const name = screen.getByTestId("transfer-zns-name");
+      expect(name).toHaveTextContent("alice.zcash");
+      expect(screen.queryByText("u1somere…00000000")).not.toBeInTheDocument();
+      // The tooltip keeps the address one hover away, and says where the name came from.
+      expect(name.getAttribute("title")).toContain("u1somerecipient000000000000000000");
+      expect(name.getAttribute("title")).toContain("Looked up on this device");
+    });
+
+    it("says how many more names the address has", () => {
+      renderRow(makeVt(), { znsNames: ["alice", "zed"] });
+      expect(screen.getByTestId("transfer-zns-name")).toHaveTextContent("alice.zcash +1");
+      expect(screen.getByTestId("transfer-zns-name").getAttribute("title")).toContain("alice.zcash, zed.zcash");
+    });
+
+    it("keeps a saved contact above a registered name", () => {
+      renderRow(makeVt(), { contact: "Alice from work", znsNames: ["mallory"] });
+      expect(screen.getByText("Alice from work")).toBeInTheDocument();
+      expect(screen.queryByTestId("transfer-zns-name")).not.toBeInTheDocument();
+    });
+
+    it("shows the address when the list of names is empty", () => {
+      renderRow(makeVt(), { znsNames: [] });
+      expect(screen.getByText("u1somere…00000000")).toBeInTheDocument();
+    });
+
+    it("does not name a send to several recipients after one of them", () => {
+      const vt = makeVt();
+      const item: TransferItem = { key: "k", vt, recipients: [vt, makeVt({ address: "u1other" })] };
+      render(
+        <table>
+          <tbody>
+            <TransferRow item={item} znsNames={["alice"]} />
+          </tbody>
+        </table>,
+      );
+      expect(screen.queryByTestId("transfer-zns-name")).not.toBeInTheDocument();
+    });
+  });
+
   it("falls back to the shortened txid without an address", () => {
     renderRow(makeVt({ address: undefined }));
     expect(screen.getByText("abcdef12…34567890")).toBeInTheDocument();

@@ -210,7 +210,11 @@
     "tx-to": "Para",
     "tx-address-kind": "Tipo de dirección",
     "tx-fee": "Comisión de red",
-    "sent-to": "Enviado a {name}"
+    "sent-to": "Enviado a {name}",
+    "zns-name": "Nombre Zcash",
+    "zns-note": "Registrado en Zcash Names y buscado en este dispositivo: el servicio de nombres nunca vio esta dirección. Quien registra un nombre elige su dirección, así que un nombre no prueba quién es alguien.",
+    "zns-reply-note": "La dirección de respuesta está registrada como {names}. El remitente la escribió en la nota, así que no prueba quién envió esto.",
+    "zns-row-tip": "Registrado como {names}. Buscado en este dispositivo. {address}"
   },
   "swap": {
     "title": "Swap",

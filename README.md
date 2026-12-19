@@ -1,3 +1,158 @@
+# Zcash names in history (Zcash Build Weekend 2026)
+
+**Challenge:** Integrating Zcash Names into Zingo (Zingo Labs × Zcash Names).
+**Primary category:** II. Identity, Access & Communication.
+
+This fork of [Zingo PC](https://github.com/zingolabs/zingo-pc) shows Zcash names in payment history:
+"Sent · alice.zcash" instead of "Sent · u1fkye67…5gt6". **The name service never learns which
+addresses you look up.** The original Zingo PC README follows below this section.
+
+## 1. Team
+
+| Name | Role |
+| --- | --- |
+| Azamat | Developer: design, implementation, tests, demo |
+
+## 2. Project Description
+
+A payment history full of 140-character unified addresses is hard to read. You can't tell at a glance who you paid.
+Zingo PC already resolves names when you _send_ (`alice.zcash` → address). This project adds the reverse direction
+everywhere history is shown:
+
+- **History and Dashboard rows** show the registered name (`alice.zcash`, or `alice.zcash +1` when an address has
+  several names) where they used to show a shortened address. Hover to see every name and the full address.
+- **Transfer detail** says "Sent to alice.zcash". A _Zcash name_ row lists every name for the address, with a short
+  note on what a name does and does not prove.
+- **Reply-to in memos:** when a received memo carries a reply-to address with a registered name, the detail shows
+  "Reply to · bob.zcash". It also warns that the sender typed that address, so it doesn't prove who sent the payment.
+- **Search:** typing `alice` in History finds payments to `alice.zcash`.
+- **Sends to several recipients** show each recipient's name in the detail.
+- **A saved contact always wins** over a registered name in rows and headings, because it is the user's own label.
+- Works in all five app languages (English, Russian, Spanish, Portuguese, Turkish).
+
+### Why not the SDK's `reverseLookup`?
+
+`zcashname-sdk` has `reverseLookup(address)`, but it sends the address to the resolver. Calling it for every history
+row would give the resolver a list of everyone this wallet pays, and when the user looked. The challenge brief
+suggests routing those calls through Nym. That hides the user's IP, but the resolver still sees every counterparty
+address.
+
+This project removes the request altogether. The registry is small (439 names, about 140 KB on mainnet; 13 on testnet),
+so the wallet downloads **the whole list** with one fixed request (`resolve {}`). That's the same request the SDK
+already makes every 30 seconds for private forward lookups. The wallet then answers address → names **locally, in
+memory**. The resolver can't tell a history lookup from a send-screen lookup, and never sees an address.
+
+## 3. Zcash Integration
+
+**Tools used:** the Zcash Name Service (ZNS) resolver JSON-RPC API. Endpoints come from `zcashname-sdk`'s
+`ZNS_NETWORKS` presets when the installed SDK exports them (0.19 does). The pinned 0.12 doesn't, so built-in copies of
+the same endpoints are used. Zingo PC with its zingolib Rust core (wallet, sync, history),
+and Zcash testnet (TAZ) for the demo.
+
+**How it fits together:**
+
+```
+History / Dashboard / Transfer detail  (renderer, React)
+        │  useZnsNames([addresses…], chain)       src/utils/znsNames.ts
+        │  one batched IPC call, 5-min cache incl. "no name"
+        ▼
+ipcMain "zns:names-for-addresses"       (main process)   public/electron.js
+        │  createZnsDirectory(…).namesFor(addresses)      public/znsDirectory.js
+        │  in-memory index: address → live names (expired dropped)
+        ▼
+POST {"method":"resolve","params":{}}  every ≤5 min     ← the only network request
+        ZNS resolver (main.zcashnames.com / light.zcash.me)
+```
+
+**What stays private:**
+
+| Data | Who can see it |
+| --- | --- |
+| Addresses in your history (your counterparties) | Only this device. They never leave the process. |
+| Which names you look up | Only this device. Lookups run against the downloaded list. |
+| That a Zingo PC client downloaded the full list | The resolver operator (same as today's SDK behaviour). The request has no parameters and a fixed id, identical for every wallet. |
+| Your IP address on that download | The resolver operator and network observers. See Limitations. |
+
+**Security choices:**
+
+- A name is a claim: whoever registers a name chooses its address, and one address can have several names. So the
+  UI says "registered as", shows *every* name, never puts a name above a saved contact, and explains this in the
+  detail view.
+- Expired registrations are dropped, since someone else may claim them next.
+- Main validates IPC input (a list of strings, at most 2,000 addresses of at most 1,024 characters) and never passes
+  renderer data to the network. The new channel is added to the preload allowlist like the existing `zns:resolve`.
+- Failed downloads aren't retried more often than every 30 seconds. A failed refresh keeps the last good list
+  (marked `stale`) so names don't flicker away when the network blinks. With no list, history simply shows addresses.
+
+## 4. Installation
+
+Prerequisites (same as upstream Zingo PC): **Node.js 22**, **Yarn 1.x**, **Rust stable**. On Windows you also need
+**Visual Studio 2022 Build Tools** with the "Desktop development with C++" workload.
+
+```bash
+git clone <this repository> zingo-pc
+cd zingo-pc
+git checkout feat/zns-names-in-history
+yarn setup        # installs dependencies with the frozen lockfile
+yarn neon         # builds the zingolib native module (first build ~15–30 min)
+```
+
+No API keys are needed. Swaps need a SwapKit key and are not part of this project.
+
+## 5. Running the Project
+
+```bash
+yarn start
+```
+
+1. Create a new wallet (or restore one) and choose a **testnet** server in Settings → Server.
+2. Fund it with test ZEC (TAZ) from https://fauzec.com/ or https://faucet.testnet.valargroup.dev.
+3. Send a small amount to a registered testnet name, for example `almatymeetup.zcash` (see the list at
+   https://testnet.zcashnames.com/).
+4. Open **History**: the row reads "Sent · almatymeetup.zcash". Hover it, then open it to see the _Zcash name_ row.
+
+## 6. Testing
+
+Unit tests (no wallet or network needed):
+
+```bash
+CI=true node scripts/test.js --watchAll=false src/utils/znsDirectory src/utils/znsNames src/components/history
+```
+
+Expected: all suites pass. What they cover:
+
+| Test file | Covers |
+| --- | --- |
+| `src/utils/znsDirectory.test.js` | Index building, expiry (`"none"` and Unix seconds), several names per address, invalid records, input caps, one download for concurrent callers, TTL refresh, retry throttling, stale fallback, and that the download takes **no arguments** (no address can leak into it) |
+| `src/utils/znsNames.test.ts` | Labels, batching, positive and negative caching, per-network separation, failures not cached, hook behaviour |
+| `src/components/history/components/TransferRow.test.tsx` | Name shown instead of address, "+N", contact wins, tooltip, multi-recipient rows |
+| `src/components/history/components/TransferDrawer.test.tsx` | "Sent to alice.zcash", every name plus caveat, contact plus names, reply-to name plus warning, own address wins, multi-recipient names |
+
+Manual end-to-end test on testnet: follow section 5. Expected: the sent row shows the name within a few seconds of
+opening History. With the network off, history still opens and shows shortened addresses.
+
+## 7. Project Limitations
+
+- **IP privacy of the list download.** The download goes over the clear network, as the SDK's own name-list
+  download does today. zingolib's in-process Nym client doesn't expose a general-purpose HTTP POST to the
+  JavaScript side yet. That missing POST support is idea #1 in the challenge brief. Once it exists, `fetchAll` in
+  `public/electron.js` is the only place to change.
+- **Exact address match.** A name matches when the history address equals the registered unified address. A payment
+  to a *different encoding* of the same wallet (for example a UA with other receivers, or a bare Sapling address)
+  won't match. Matching on the decoded Orchard receiver would fix this.
+- **Incoming shielded payments have no sender address** (that's Zcash privacy working). Only outgoing payments and
+  memo reply-to addresses can be named.
+- **Scale.** Downloading the whole registry is cheap at today's size (~140 KB). At hundreds of thousands of names, a
+  compact format (for example a Bloom filter or bucketed download) would be needed.
+- **Mobile.** Implemented in Zingo PC (desktop) only. The same `znsDirectory` logic can be ported to zingo-mobile.
+
+**Built before the event:** nothing; all of the work above was done during Build Weekend, on top of upstream Zingo PC
+at commit `c784cc4`. **Reused:** Zingo PC (MIT), `zcashname-sdk` endpoint presets. **AI-generated code:** this
+project was written with the help of Claude Code (Anthropic); every change was reviewed and is covered by the tests
+above.
+
+---
+
 ## Zingo PC
 
 Zingo PC is a shielded Zcash light-client wallet for desktop (Windows, macOS, Linux), built with Electron and powered by the [Zingolib](https://github.com/zingolabs/zingolib) Rust SDK.

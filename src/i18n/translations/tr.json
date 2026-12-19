@@ -210,7 +210,11 @@
     "tx-to": "Alıcı",
     "tx-address-kind": "Adres türü",
     "tx-fee": "Ağ ücreti",
-    "sent-to": "{name} kişisine gönderildi"
+    "sent-to": "{name} kişisine gönderildi",
+    "zns-name": "Zcash adı",
+    "zns-note": "Zcash Names'te kayıtlı ve bu cihazda arandı: ad hizmeti bu adresi hiç görmedi. Adı kaydeden kişi adresini kendisi seçer, bu yüzden bir ad kimin kim olduğunu kanıtlamaz.",
+    "zns-reply-note": "Yanıt adresi {names} olarak kayıtlı. Gönderen bunu nota kendisi yazdı, bu yüzden kimin gönderdiğini kanıtlamaz.",
+    "zns-row-tip": "{names} olarak kayıtlı. Bu cihazda arandı. {address}"
   },
   "swap": {
     "title": "Takas",

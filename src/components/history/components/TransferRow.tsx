@@ -24,6 +24,7 @@ import { TxMigrationIcon } from "../../ui/txIcons";
 import { transferState, transferStateKey, transferTitleKey } from "../transferText";
 import styles from "./TransferTable.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
+import { znsFullList, znsLabel } from "../../../utils/znsNames";
 
 /**
  * One line of the history: a transfer, or a send to several recipients, which
@@ -98,6 +99,8 @@ type TransferRowProps = {
   item: TransferItem;
   /** The contact the address is saved as. */
   contact?: string;
+  /** The Zcash names registered to the address, shown when it is not a contact. */
+  znsNames?: string[];
   /** Opens the transfer's detail; without it the row is only read. */
   onOpen?: () => void;
   /** The row whose detail is open. */
@@ -109,7 +112,15 @@ type TransferRowProps = {
 };
 
 /** A transfer in the Dashboard's list and in History, swaps included. */
-const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh = false }: TransferRowProps) => {
+const TransferRow = ({
+  item,
+  contact,
+  znsNames,
+  onOpen,
+  active = false,
+  swapAsset,
+  fresh = false,
+}: TransferRowProps) => {
   const { t, language } = useI18n();
   const { hide } = useDiscreet();
   const { info, fiat } = useContext(ContextApp);
@@ -128,18 +139,23 @@ const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh =
     (vt.type === ValueTransferKindEnum.received ? vt.poolsReceived : vt.poolsSentFrom) ?? [];
   const icon: LucideIcon = state === "pending" ? Clock3Icon : (KIND_ICON[vt.type] ?? ArrowUpRightIcon);
   const hasMemo: boolean = !!vt.memos?.some((m) => !!m);
-  const sub: string = isSwap
-    ? vt.swapProvider
-      ? providerShortLabel(vt.swapProvider as SwapKitProviderEnum)
-      : ""
-    : item.recipients
-      ? t("history.recipients", { n: item.recipients.length })
-      : (contact ??
-        (vt.address
-          ? shorten(vt.address)
-          : vt.type === ValueTransferKindEnum.shield || vt.type === ValueTransferKindEnum.migration
-            ? t("history.internal-move")
-            : shorten(vt.txid)));
+  // A saved contact is the user's own word for the address, so it wins; a
+  // registered name is the next best thing to a bare address.
+  const znsShown: boolean = !isSwap && !item.recipients && !contact && !!vt.address && !!znsNames?.length;
+  const sub: string = znsShown
+    ? znsLabel(znsNames)
+    : isSwap
+      ? vt.swapProvider
+        ? providerShortLabel(vt.swapProvider as SwapKitProviderEnum)
+        : ""
+      : item.recipients
+        ? t("history.recipients", { n: item.recipients.length })
+        : (contact ??
+          (vt.address
+            ? shorten(vt.address)
+            : vt.type === ValueTransferKindEnum.shield || vt.type === ValueTransferKindEnum.migration
+              ? t("history.internal-move")
+              : shorten(vt.txid)));
 
   return (
     <tr
@@ -182,7 +198,17 @@ const TransferRow = ({ item, contact, onOpen, active = false, swapAsset, fresh =
                 {hasMemo && <span className={styles.txMemo}> · {t("history.tx-memo")}</span>}
               </div>
             )}
-            <div className={styles.txSub}>{sub}</div>
+            {znsShown ? (
+              <div
+                className={`${styles.txSub} ${styles.txZns}`}
+                title={t("history.zns-row-tip", { names: znsFullList(znsNames), address: vt.address ?? "" })}
+                data-testid="transfer-zns-name"
+              >
+                {sub}
+              </div>
+            ) : (
+              <div className={styles.txSub}>{sub}</div>
+            )}
           </div>
         </div>
       </td>
